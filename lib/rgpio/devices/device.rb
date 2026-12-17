@@ -10,6 +10,7 @@ module Rgpio
   #   green = Rgpio::LED.new(27, chip: chip)
   class Device
     include Closeable
+    extend Openable
 
     # @param chip [Chip, nil] chip to drive this device on; nil opens (and
     #             later closes) a chip of its own via auto-detection

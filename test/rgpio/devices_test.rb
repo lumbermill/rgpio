@@ -51,6 +51,20 @@ class DevicesTest < Minitest::Test
       @values.fetch(offset, :inactive)
     end
 
+    # Each batch write is recorded whole, as one entry.
+    def batch_writes
+      @batch_writes ||= []
+    end
+
+    def set_values(values)
+      batch_writes << values
+      @values.merge!(values)
+    end
+
+    def get_values(offsets)
+      offsets.to_h { |offset| [offset, get_value(offset)] }
+    end
+
     def read_edge_events(**)
       batch = @event_batches.shift
       sleep 0.001
@@ -246,6 +260,195 @@ class DevicesTest < Minitest::Test
     assert_equal [2, :inactive], request_for(forward).writes.last
   end
 
+  # --- OutputGroup ------------------------------------------------------ #
+
+  def test_group_claims_every_line_in_one_request
+    Rgpio::OutputGroup.new([17, 18, 27, 22], chip: @chip)
+    options = @chip.requests.first
+
+    assert_equal 1, @chip.requests.size
+    assert_equal [17, 18, 27, 22], options[:offsets]
+    assert_equal :output, options[:direction]
+    assert_equal :inactive, options[:initial_value]
+  end
+
+  def test_group_value_writes_all_lines_at_once_and_reads_them_back
+    group = Rgpio::OutputGroup.new([17, 18, 27, 22], chip: @chip)
+    group.value = [1, true, 0, false]
+
+    assert_equal [{ 17 => :active, 18 => :active, 27 => :inactive, 22 => :inactive }],
+                 request_for(group).batch_writes
+    assert_equal [true, true, false, false], group.value
+  end
+
+  def test_group_bits_put_the_first_line_in_bit_zero
+    group = Rgpio::OutputGroup.new([17, 18, 27, 22], chip: @chip)
+    group.bits = 0b0011
+
+    assert_equal [true, true, false, false], group.value
+    assert_equal 0b0011, group.bits
+  end
+
+  def test_group_on_off_and_toggle_cover_every_line
+    group = Rgpio::OutputGroup.new([17, 18], chip: @chip)
+    group.on
+
+    assert_equal [true, true], group.value
+    group.value = [1, 0]
+    group.toggle
+
+    assert_equal [false, true], group.value
+    group.off
+
+    assert_equal [false, false], group.value
+    assert_equal 4, request_for(group).batch_writes.size
+  end
+
+  def test_group_rejects_values_of_the_wrong_size_or_kind_without_writing
+    group = Rgpio::OutputGroup.new([17, 18], chip: @chip)
+
+    assert_raises(ArgumentError) { group.value = [1] }
+    assert_raises(ArgumentError) { group.value = [1, :high] }
+    assert_raises(ArgumentError) { group.bits = 0b100 }
+    assert_raises(ArgumentError) { group.bits = -1 }
+    assert_empty request_for(group).batch_writes
+  end
+
+  def test_group_rejects_bad_line_lists
+    assert_raises(ArgumentError) { Rgpio::OutputGroup.new([], chip: @chip) }
+    assert_raises(ArgumentError) { Rgpio::OutputGroup.new([17, 17], chip: @chip) }
+    assert_raises(ArgumentError) { Rgpio::OutputGroup.new(17, chip: @chip) }
+    assert_empty @chip.requests
+  end
+
+  def test_group_releases_its_request_and_refuses_writes_after_close
+    group = Rgpio::OutputGroup.new([17, 18], chip: @chip)
+    group.close
+
+    assert_predicate request_for(group), :released
+    assert_raises(Rgpio::Error) { group.on }
+  end
+
+  # --- StepperMotor ------------------------------------------------------ #
+
+  def test_stepper_claims_its_four_pins_in_one_request
+    Rgpio::StepperMotor.new(pins: [17, 18, 27, 22], steps_per_rev: 4096, chip: @chip)
+
+    assert_equal([[17, 18, 27, 22]], @chip.requests.map { |o| o[:offsets] })
+  end
+
+  def test_stepper_walks_the_half_step_sequence_forward_and_back
+    motor = new_stepper
+    motor.step(3)
+    motor.step(-2)
+
+    assert_equal [[1, 1, 0, 0], [0, 1, 0, 0], [0, 1, 1, 0], [0, 1, 0, 0], [1, 1, 0, 0]], coil_patterns(motor)
+    assert_equal 1, motor.position
+  end
+
+  def test_stepper_wraps_around_the_sequence
+    motor = new_stepper(mode: :full_step)
+    motor.step(-1)
+    motor.step(5)
+
+    assert_equal [[1, 0, 0, 1], [1, 1, 0, 0], [0, 1, 1, 0], [0, 0, 1, 1], [1, 0, 0, 1], [1, 1, 0, 0]],
+                 coil_patterns(motor)
+  end
+
+  def test_stepper_wave_mode_energises_one_coil_at_a_time
+    motor = new_stepper(mode: :wave)
+    motor.step(4)
+
+    assert_equal [[0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [1, 0, 0, 0]], coil_patterns(motor)
+  end
+
+  def test_stepper_rotate_converts_degrees_to_steps
+    motor = new_stepper(steps_per_rev: 4096)
+    motor.rotate(90)
+
+    assert_equal 1024, motor.position
+    assert_in_delta 90.0, motor.angle
+    motor.rotate(-45)
+
+    assert_equal 512, motor.position
+  end
+
+  def test_stepper_rotate_does_not_accumulate_rounding
+    motor = new_stepper(steps_per_rev: 100) # 0.277... steps per degree
+    360.times { motor.rotate(1) }
+
+    assert_equal 100, motor.position
+  end
+
+  def test_stepper_rotate_accepts_a_fractional_steps_per_rev
+    motor = new_stepper(steps_per_rev: 4075.7728395)
+    motor.rotate(360)
+
+    assert_equal 4076, motor.position
+  end
+
+  def test_stepper_rotate_after_step_starts_from_the_actual_position
+    motor = new_stepper(steps_per_rev: 100)
+    motor.rotate(1)  # 0.28 steps: stays at 0, 1 degree owed
+    motor.step(10)   # forgets the owed degree
+    motor.rotate(36) # 10 more steps from 36 degrees
+
+    assert_equal 20, motor.position
+  end
+
+  def test_stepper_off_drops_every_coil_and_resumes_the_sequence
+    motor = new_stepper(mode: :full_step)
+    motor.step(1)
+    motor.off
+    motor.step(1)
+
+    writes = request_for(motor.instance_variable_get(:@coils)).batch_writes
+
+    assert_equal [:inactive] * 4, writes[1].values
+    assert_equal [[0, 1, 1, 0], [0, 0, 0, 0], [0, 0, 1, 1]], coil_patterns(motor)
+  end
+
+  def test_stepper_close_turns_the_coils_off_before_releasing
+    motor = new_stepper
+    coils = motor.instance_variable_get(:@coils)
+    motor.step(1)
+    motor.close
+
+    assert_equal [:inactive] * 4, request_for(coils).batch_writes.last.values
+    assert_predicate request_for(coils), :released
+    assert_raises(Rgpio::Error) { motor.step(1) }
+  end
+
+  def test_stepper_open_closes_after_the_block
+    motor = Rgpio::StepperMotor.open(pins: [17, 18, 27, 22], steps_per_rev: 4096, delay: 0.000_1, chip: @chip) do |m|
+      m.step(2)
+      m
+    end
+
+    assert_predicate motor, :closed?
+  end
+
+  def test_stepper_waits_delay_between_steps
+    motor = new_stepper(delay: 0.005)
+    started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    motor.step(4)
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+
+    assert_operator elapsed, :>=, 0.019
+  end
+
+  def test_stepper_rejects_bad_arguments
+    assert_raises(ArgumentError) { new_stepper(pins: [17, 18, 27]) }
+    assert_raises(ArgumentError) { new_stepper(mode: :micro_step) }
+    assert_raises(ArgumentError) { new_stepper(steps_per_rev: 0) }
+    assert_raises(ArgumentError) { new_stepper(delay: 0) }
+    motor = new_stepper
+
+    assert_raises(ArgumentError) { motor.step(1.5) }
+    assert_raises(ArgumentError) { motor.step(1, delay: -1) }
+    assert_raises(ArgumentError) { motor.rotate("90") }
+  end
+
   # --- RotaryEncoder ----------------------------------------------------- #
 
   # Phase states as [A, B] levels for one detent, starting from rest (both high).
@@ -376,6 +579,19 @@ class DevicesTest < Minitest::Test
 
   def request_for(device)
     device.instance_variable_get(:@request)
+  end
+
+  # A stepper with a delay short enough to keep the tests quick.
+  def new_stepper(pins: [17, 18, 27, 22], steps_per_rev: 4096, delay: 0.000_01, **)
+    Rgpio::StepperMotor.new(pins: pins, steps_per_rev: steps_per_rev, delay: delay, chip: @chip, **)
+  end
+
+  # Coil writes of a stepper as 0/1 patterns in pin order, one per write.
+  def coil_patterns(motor)
+    coils = motor.instance_variable_get(:@coils)
+    request_for(coils).batch_writes.map do |levels|
+      coils.gpios.map { |gpio| levels.fetch(gpio) == :active ? 1 : 0 }
+    end
   end
 
   # An encoder resting with both phases high, as a KY-040 does.

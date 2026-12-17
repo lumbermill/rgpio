@@ -18,6 +18,7 @@ module Rgpio
   # inside the envelope for a 3.3 V supply.
   class MCP3208
     include Closeable
+    extend Openable
 
     DEFAULT_CHANNELS = 8
 

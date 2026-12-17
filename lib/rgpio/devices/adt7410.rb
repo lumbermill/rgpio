@@ -13,6 +13,7 @@ module Rgpio
   # selected with `resolution: 16`.
   class ADT7410
     include Closeable
+    extend Openable
 
     DEFAULT_ADDRESS = 0x48
 

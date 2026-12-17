@@ -258,6 +258,7 @@ Python filenames, so they stand on their own for anyone reading the gem.
 | 3b | `Rgpio::I2C` + ADT7410 / ST7032 examples | 温度センサ, LCD | ✅ verified on Pi 5 — confirmed spec, see the guide |
 | 3c | `Servo` / `PWMLED` / `RGBLED` over `SoftwarePWM` or `HardwarePWM` (`pwm: :auto`) | サーボ, フルカラーLED | ✅ verified on Pi 5 — confirmed spec, see the guide |
 | 3d | `Rgpio::SPI` + `MCP3208` | ADコンバータ | ✅ verified on Pi 5 — confirmed spec, see the guide |
+| 3g | `OutputGroup` + `StepperMotor` | ステッピングモータ (candidate section) | 🧪 written + unit-tested, hardware verification pending |
 | — | ~~Distance sensor class (Sharp GP2Y0A21YK0F)~~ | 測距センサ | ✂️ out of scope — an analog sensor read through `MCP3208`; the book thresholds `voltage` directly, so no gem class is needed |
 | — | ~~Camera examples shelling out to `rpicam-still`~~ | モーション+撮影 | ✂️ out of scope — not GPIO; `rpicam-still` needs no gem code |
 
@@ -469,6 +470,40 @@ I2C and SPI need no libgpiod: they are `ioctl` calls on `/dev/i2c-N` and
   whole length, so any debounce long enough to drop it also drops real
   detections. Not implemented — decoupling the sensor (100 µF + 0.1 µF across
   VCC/GND) is the first fix, and no book sample needs the filtering.
+
+**Phase 3g notes — `OutputGroup` / `StepperMotor`** (2026-12-17)
+
+- `OutputGroup` is the device-layer face of a multi-line `LineRequest`: N output
+  lines in one request, so `value = [1, 1, 0, 0]` is one `GPIO_V2_LINE_SET_VALUES`
+  ioctl. Named "group", not "bus": in rgpio "bus" already means I2C/SPI.
+  `value=` (an Array, as gpiozero's `LEDBoard.value`) and `bits=` (an Integer)
+  both write every line; bit 0 is the first line, as the kernel numbers the
+  lines of a request — `0b0011` is `[1, 1, 0, 0]`, not `0b1100`.
+- One ioctl is not one clock edge. gpiolib falls back to setting lines one at a
+  time when the GPIO driver has no `set_multiple`; whether pinctrl-rp1 and
+  pinctrl-bcm2835 have one is **unchecked**. So the guide must promise "one
+  write", not "simultaneous", and `Motor` keeps dropping a direction before
+  raising the other even if it moves onto `OutputGroup`.
+- `StepperMotor` holds an `OutputGroup` of four lines, like `Motor` holds
+  `OutputDevice`s. Modes `:half_step` (default), `:full_step`, `:wave`. The
+  phase index survives between moves and across `#off`, so a resumed move
+  does not jerk. `#off`, not `#release`: in rgpio `release` means handing the
+  line request back to the kernel. `#close` turns the coils off first, since a
+  released line keeps its last level and a held 28BYJ-48 runs hot.
+- `#rotate` keeps the commanded angle (as a Rational) and moves to the nearest
+  step to it, so rounding does not accumulate (360 × `rotate(1)` is one
+  revolution); `#step` drops the owed fraction. `steps_per_rev` is in the
+  chosen mode's steps and may be fractional (28BYJ-48 gearing ≈ 63.68:1).
+- Timing is plain `sleep` against a monotonic schedule. A late step pushes the
+  rest back rather than having them rushed (a step that comes too early is
+  what a stepper misses; a late one only slows it); `CATCH_UP` (200 µs) only
+  absorbs sleep overshoot so the schedule does not drift. Blocking by design —
+  no background thread until something needs one.
+- To verify on a Pi: 28BYJ-48 + ULN2003 with `examples/stepper_motor.rb` in all
+  three modes (one revolution returns to the mark; `rotate(90)` ×4 likewise);
+  the shortest `delay` that does not miss steps per mode; `#off` lets the shaft
+  turn by hand; and, if a logic analyser is at hand, whether the four lines of
+  one write change together (answers the `set_multiple` question above).
 
 ## Release / tooling readiness
 

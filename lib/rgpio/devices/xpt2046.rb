@@ -19,6 +19,7 @@ module Rgpio
   # it, the watcher samples the pressure every POLL_INTERVAL.
   class XPT2046
     include Closeable
+    extend Openable
 
     DEFAULT_SPEED_HZ = 2_000_000
 

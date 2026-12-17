@@ -4,6 +4,7 @@ module Rgpio
   # releases a channel it opened or stops one it borrowed.
   class PWMDevice
     include Closeable
+    extend Openable
     include PWMChannel
 
     # @param gpio      [Integer] GPIO line offset (BCM numbering)

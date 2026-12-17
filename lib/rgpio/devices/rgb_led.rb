@@ -17,6 +17,7 @@ module Rgpio
   # edge by microseconds — invisible in an LED's brightness.
   class RGBLED
     include Closeable
+    extend Openable
 
     # Corners of the colour cube, for the common case of naming a colour.
     COLORS = {

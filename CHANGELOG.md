@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `OutputGroup`: several GPIO output lines in one kernel request, written
+  together with one ioctl — `value = [1, 0, ...]`, `bits = 0b01...` (bit 0 is
+  the first line), `on`, `off`, `toggle`. Not yet verified on hardware.
+- `StepperMotor`: a four-coil stepper (e.g. 28BYJ-48 + ULN2003) on an
+  `OutputGroup`, with `:half_step`, `:full_step` and `:wave` drive, `step(n)`,
+  `rotate(degrees)` without accumulated rounding, `position` / `angle`, and
+  `off` to de-energise the coils; `close` turns them off first. Not yet
+  verified on hardware.
+- Every device class has the block-form `.open` (`LED.open(4) { |led| ... }`),
+  which only `ST7032` and `ILI9341` had.
 - `Chip#line_info(offset)` returns `{offset:, used:, consumer:}` for one GPIO
   line, from libgpiod's line info.
 - Loopback hardware tests (`rake integration`, with `RGPIO_LOOPBACK=<out>:<in>`
