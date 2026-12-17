@@ -507,10 +507,32 @@ I2C and SPI need no libgpiod: they are `ioctl` calls on `/dev/i2c-N` and
   no background thread until something needs one.
 - To verify on a Pi: `examples/motor.rb` (DRV8835) runs both ways as before;
   28BYJ-48 + ULN2003 with `examples/stepper_motor.rb` in all
-  three modes (one revolution returns to the mark; `rotate(90)` ×4 likewise);
+  three modes (one revolution returns to the mark; `rotate(90)` ×4 likewise; five revolutions show whether the unit is 63.68:1 or truly 64:1 — about 1.8 degrees of drift per revolution if the ratio is wrong);
   the shortest `delay` that does not miss steps per mode; `#off` lets the shaft
   turn by hand; and, if a logic analyser is at hand, whether the four lines of
   one write change together (answers the `set_multiple` question above).
+- **Pi results so far (2026-12-17)** — 28BYJ-48 5 V on a ULN2003 board (the
+  IC's marking is unreadable apart from "03"), driven from the Pi's 5 V, no
+  load on the shaft. `examples/stepper_motor.rb` (the 4096 / 2048-step
+  version) ran in all three modes: one revolution back and forth and
+  `rotate(90)` ×4 returned to the mark. Shortest `delay` that still kept
+  every step, back and forth over one revolution:
+
+  | Mode | Worked | Missed steps | Margin of the 0.002 default |
+  |---|---|---|---|
+  | `half_step` | 0.001 | 0.0008 | 2× |
+  | `full_step` | 0.0016 | 0.0014 | 1.25× |
+  | `wave` | 0.0018 | 0.0016 | 1.1× |
+
+  Wave had almost no margin with nothing on the shaft, so the default delay
+  is now per mode (`DEFAULT_DELAYS`): 0.002 for half step, 0.003 for full
+  step and wave — 2×, 1.9× and 1.7× the shortest delay that worked. Full
+  step and wave turn twice as far per step, so the longer delay fits them;
+  one revolution still takes ~8 s in half step and ~6 s in the others.
+  The guide should quote these as no-load figures.
+
+  Still to check: `Motor` on the DRV8835; the five-revolution gear-ratio run
+  of the updated example; logic-analyser timing (optional).
 
 ## Release / tooling readiness
 

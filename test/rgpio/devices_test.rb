@@ -442,6 +442,15 @@ class DevicesTest < Minitest::Test
     assert_operator elapsed, :>=, 0.019
   end
 
+  def test_stepper_default_delay_depends_on_the_mode
+    delays = %i[half_step full_step wave].map do |mode|
+      Rgpio::StepperMotor.new(pins: [17, 18, 27, 22], steps_per_rev: 4096, mode: mode, chip: @chip).delay
+    end
+
+    assert_equal [0.002, 0.003, 0.003], delays
+    assert_equal 0.005, new_stepper(mode: :wave, delay: 0.005).delay
+  end
+
   def test_stepper_rejects_bad_arguments
     assert_raises(ArgumentError) { new_stepper(pins: [17, 18, 27]) }
     assert_raises(ArgumentError) { new_stepper(mode: :micro_step) }

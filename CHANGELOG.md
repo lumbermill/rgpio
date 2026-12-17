@@ -15,8 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `StepperMotor`: a four-coil stepper (e.g. 28BYJ-48 + ULN2003) on an
   `OutputGroup`, with `:half_step`, `:full_step` and `:wave` drive, `step(n)`,
   `rotate(degrees)` without accumulated rounding, `position` / `angle`, and
-  `off` to de-energise the coils; `close` turns them off first. Not yet
-  verified on hardware.
+  `off` to de-energise the coils; `close` turns them off first. The default
+  delay between steps is 0.002 s in half step and 0.003 s in full step and
+  wave. Run on a Pi with a 28BYJ-48 and a ULN2003 board; not yet in the
+  guide.
 - Every device class has the block-form `.open` (`LED.open(4) { |led| ... }`),
   which only `ST7032` and `ILI9341` had.
 - `Chip#line_info(offset)` returns `{offset:, used:, consumer:}` for one GPIO

@@ -37,9 +37,17 @@ module Rgpio
       ],
     }.freeze
 
-    # Seconds between steps unless #step or #rotate is given another. Slow
-    # enough for a 28BYJ-48 in every mode.
-    DEFAULT_DELAY = 0.002
+    # Seconds between steps, per mode, unless the constructor, #step or
+    # #rotate is given another. Full step and wave turn twice as far per step
+    # as half step, so they need longer. On a 28BYJ-48 with no load at 5 V,
+    # the shortest delays that kept every step were 0.001 (half step), 0.0016
+    # (full step) and 0.0018 (wave); these are 1.7-2x that, leaving room for
+    # a load on the shaft and a sagging supply.
+    DEFAULT_DELAYS = {
+      half_step: 0.002,
+      full_step: 0.003,
+      wave: 0.003,
+    }.freeze
 
     # How far a step may come early to make up for a late one. A late step
     # (a GC pause, a busy CPU) pushes the rest back rather than having them
@@ -54,10 +62,11 @@ module Rgpio
     #                      4096 in half step; its gearing makes the exact figure
     #                      fractional)
     # @param mode          [:half_step, :full_step, :wave] drive mode
-    # @param delay         [Numeric] default seconds between steps
+    # @param delay         [Numeric, nil] default seconds between steps; nil
+    #                      for the mode's entry in DEFAULT_DELAYS
     # @param chip          [Chip, nil] chip to share, or nil to open one
     # @param consumer      [String] name shown in the kernel's request list
-    def initialize(pins:, steps_per_rev:, mode: :half_step, delay: DEFAULT_DELAY, chip: nil, consumer: "rgpio")
+    def initialize(pins:, steps_per_rev:, mode: :half_step, delay: nil, chip: nil, consumer: "rgpio")
       raise ArgumentError, "pins must be 4 GPIO lines, got #{pins.inspect}" unless pins.is_a?(Array) && pins.size == 4
       unless steps_per_rev.is_a?(Numeric) && steps_per_rev.positive?
         raise ArgumentError, "steps_per_rev must be a positive number, got #{steps_per_rev.inspect}"
@@ -66,7 +75,7 @@ module Rgpio
       @sequence = SEQUENCES.fetch(mode) do
         raise ArgumentError, "mode must be one of #{SEQUENCES.keys.map(&:inspect).join(", ")}, got #{mode.inspect}"
       end
-      @delay = validate_delay(delay)
+      @delay = validate_delay(delay || DEFAULT_DELAYS.fetch(mode))
       super(chip: chip)
       @mode = mode
       @steps_per_rev = steps_per_rev
