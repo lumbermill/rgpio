@@ -230,34 +230,39 @@ class DevicesTest < Minitest::Test
 
   # --- Motor ------------------------------------------------------------ #
 
-  def test_motor_requests_two_output_lines_on_the_same_chip
+  def test_motor_claims_both_lines_in_one_request
     Rgpio::Motor.new(forward: 2, backward: 14, chip: @chip)
 
-    assert_equal([[2], [14]], @chip.requests.map { |o| o[:offsets] })
-    assert_equal(%i[output output], @chip.requests.map { |o| o[:direction] })
+    assert_equal([[2, 14]], @chip.requests.map { |o| o[:offsets] })
+    assert_equal :output, @chip.requests.first[:direction]
   end
 
-  def test_motor_drops_the_opposite_direction_before_driving
+  def test_motor_drives_one_line_per_direction
     motor = Rgpio::Motor.new(forward: 2, backward: 14, chip: @chip)
-    forward = motor.instance_variable_get(:@forward)
-    backward = motor.instance_variable_get(:@backward)
     motor.forward
+    motor.stop
+    motor.backward
     motor.backward
 
-    assert_equal [[2, :active], [2, :inactive]], request_for(forward).writes
-    assert_equal [[14, :inactive], [14, :active]], request_for(backward).writes
+    assert_equal [[1, 0], [0, 0], [0, 1], [0, 1]], motor_patterns(motor)
+  end
+
+  def test_motor_drops_the_running_line_before_reversing
+    motor = Rgpio::Motor.new(forward: 2, backward: 14, chip: @chip)
+    motor.forward
+    motor.backward
+    motor.forward
+
+    assert_equal [[1, 0], [0, 0], [0, 1], [0, 0], [1, 0]], motor_patterns(motor)
   end
 
   def test_motor_stops_and_releases_both_lines_on_close
     motor = Rgpio::Motor.new(forward: 2, backward: 14, chip: @chip)
-    forward = motor.instance_variable_get(:@forward)
-    backward = motor.instance_variable_get(:@backward)
     motor.forward
     motor.close
 
-    assert_predicate request_for(forward), :released
-    assert_predicate request_for(backward), :released
-    assert_equal [2, :inactive], request_for(forward).writes.last
+    assert_predicate request_for(motor.instance_variable_get(:@lines)), :released
+    assert_equal [0, 0], motor_patterns(motor).last
   end
 
   # --- OutputGroup ------------------------------------------------------ #
@@ -584,6 +589,13 @@ class DevicesTest < Minitest::Test
   # A stepper with a delay short enough to keep the tests quick.
   def new_stepper(pins: [17, 18, 27, 22], steps_per_rev: 4096, delay: 0.000_01, **)
     Rgpio::StepperMotor.new(pins: pins, steps_per_rev: steps_per_rev, delay: delay, chip: @chip, **)
+  end
+
+  # Writes to a Motor's lines as [forward, backward] 0/1 patterns.
+  def motor_patterns(motor)
+    request_for(motor.instance_variable_get(:@lines)).batch_writes.map do |levels|
+      [levels.fetch(2), levels.fetch(14)].map { |level| level == :active ? 1 : 0 }
+    end
   end
 
   # Coil writes of a stepper as 0/1 patterns in pin order, one per write.

@@ -258,7 +258,7 @@ Python filenames, so they stand on their own for anyone reading the gem.
 | 3b | `Rgpio::I2C` + ADT7410 / ST7032 examples | 温度センサ, LCD | ✅ verified on Pi 5 — confirmed spec, see the guide |
 | 3c | `Servo` / `PWMLED` / `RGBLED` over `SoftwarePWM` or `HardwarePWM` (`pwm: :auto`) | サーボ, フルカラーLED | ✅ verified on Pi 5 — confirmed spec, see the guide |
 | 3d | `Rgpio::SPI` + `MCP3208` | ADコンバータ | ✅ verified on Pi 5 — confirmed spec, see the guide |
-| 3g | `OutputGroup` + `StepperMotor` | ステッピングモータ (candidate section) | 🧪 written + unit-tested, hardware verification pending |
+| 3g | `OutputGroup` + `StepperMotor`, `Motor` moved onto `OutputGroup` | ステッピングモータ (candidate section), モータードライバ (re-check) | 🧪 written + unit-tested, hardware verification pending |
 | — | ~~Distance sensor class (Sharp GP2Y0A21YK0F)~~ | 測距センサ | ✂️ out of scope — an analog sensor read through `MCP3208`; the book thresholds `voltage` directly, so no gem class is needed |
 | — | ~~Camera examples shelling out to `rpicam-still`~~ | モーション+撮影 | ✂️ out of scope — not GPIO; `rpicam-still` needs no gem code |
 
@@ -482,8 +482,14 @@ I2C and SPI need no libgpiod: they are `ioctl` calls on `/dev/i2c-N` and
 - One ioctl is not one clock edge. gpiolib falls back to setting lines one at a
   time when the GPIO driver has no `set_multiple`; whether pinctrl-rp1 and
   pinctrl-bcm2835 have one is **unchecked**. So the guide must promise "one
-  write", not "simultaneous", and `Motor` keeps dropping a direction before
-  raising the other even if it moves onto `OutputGroup`.
+  write", not "simultaneous".
+- `Motor` now claims both lines in one `OutputGroup` request instead of two
+  `OutputDevice`s. Reversing still goes through a separate all-off write
+  first (forward → [0, 0] → [0, 1]); starting from stop, or stopping, is a
+  single write. Public API unchanged, but this re-opens the 3a verification:
+  re-run `examples/motor.rb` on the DRV8835 with the stepper checks.
+  Speed control (PWM on both lines) would replace the `OutputGroup` with two
+  PWM channels, so this move is about one request per device, not the future.
 - `StepperMotor` holds an `OutputGroup` of four lines, like `Motor` holds
   `OutputDevice`s. Modes `:half_step` (default), `:full_step`, `:wave`. The
   phase index survives between moves and across `#off`, so a resumed move
@@ -499,7 +505,8 @@ I2C and SPI need no libgpiod: they are `ioctl` calls on `/dev/i2c-N` and
   what a stepper misses; a late one only slows it); `CATCH_UP` (200 µs) only
   absorbs sleep overshoot so the schedule does not drift. Blocking by design —
   no background thread until something needs one.
-- To verify on a Pi: 28BYJ-48 + ULN2003 with `examples/stepper_motor.rb` in all
+- To verify on a Pi: `examples/motor.rb` (DRV8835) runs both ways as before;
+  28BYJ-48 + ULN2003 with `examples/stepper_motor.rb` in all
   three modes (one revolution returns to the mark; `rotate(90)` ×4 likewise);
   the shortest `delay` that does not miss steps per mode; `#off` lets the shaft
   turn by hand; and, if a logic analyser is at hand, whether the four lines of

@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Motor` claims both lines in one request (an `OutputGroup`) instead of two.
+  Reversing still drops the running line in a write of its own before raising
+  the other. Not yet re-verified on hardware.
 - `close` / `closed?` come from one `Closeable` module in every class that
   held its own copy (the devices, `SoftwarePWM`, `HardwarePWM`, `I2C`,
   `SPI`): each defines only what it releases. `close` now returns `nil`
