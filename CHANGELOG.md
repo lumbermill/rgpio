@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-17
+
+The Pi Zero round, and stepper motors. GPIO, hardware PWM, I2C and SPI are
+verified on a Pi Zero W (ARMv6); PWM devices now pick hardware or software
+PWM from the pin; line values go through `ioctl`, several times faster on a
+Pi Zero; and `OutputGroup` / `StepperMotor` drive several lines in one write,
+verified on Pi 5. Two changes can break code that relied on the old
+behaviour: `HardwarePWM#duty_cycle=` raises outside 0.0..1.0 instead of
+clamping, and `HardwarePWM::GPIO_TO_PWM_CHANNEL_PI5` is gone (see Changed).
+
 ### Added
 
 - `OutputGroup`: several GPIO output lines in one kernel request, written
@@ -17,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `rotate(degrees)` without accumulated rounding, `position` / `angle`, and
   `off` to de-energise the coils; `close` turns them off first. The default
   delay between steps is 0.002 s in half step and 0.003 s in full step and
-  wave. Verified on a Pi with a 28BYJ-48 and a ULN2003 board.
+  wave. Verified on Pi 5 with a 28BYJ-48 and a ULN2003 board.
 - Every device class has the block-form `.open` (`LED.open(4) { |led| ... }`),
   which only `ST7032` and `ILI9341` had.
 - `Chip#line_info(offset)` returns `{offset:, used:, consumer:}` for one GPIO
@@ -38,7 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Motor` claims both lines in one request (an `OutputGroup`) instead of two.
   Reversing still drops the running line in a write of its own before raising
-  the other. Re-checked on a Pi with an LED on each line.
+  the other. Re-checked on Pi 5 with an LED on each line.
 - `close` / `closed?` come from one `Closeable` module in every class that
   held its own copy (the devices, `SoftwarePWM`, `HardwarePWM`, `I2C`,
   `SPI`): each defines only what it releases. `close` now returns `nil`
@@ -239,6 +249,7 @@ waiting on hardware (Pi Zero / Pi 1, and `MotionSensor`).
   and reports `Rgpio.available? == false` rather than raising, so the sysfs-only
   `HardwarePWM` and the `ioctl`-only `I2C` and `SPI` stay usable there.
 
-[Unreleased]: https://github.com/lumbermill/rgpio/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/lumbermill/rgpio/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/lumbermill/rgpio/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/lumbermill/rgpio/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/lumbermill/rgpio/releases/tag/v0.1.0

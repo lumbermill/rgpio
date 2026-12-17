@@ -213,7 +213,7 @@ misses is not noticed.
 
 `delay` is the time between steps, set for the motor in the constructor or per
 call (`motor.step(512, delay: 0.004)`). Too short and the motor misses steps or
-only shudders. On a 28BYJ-48 at 5 V with nothing on the shaft, the shortest
+only shudders. On a Pi 5 driving a 28BYJ-48 at 5 V with nothing on the shaft, the shortest
 delays that kept every step were 0.001 s (half step), 0.0016 s (full step) and
 0.0018 s (wave); the defaults leave roughly twice that, for a load and a sagging
 supply. Raise them if the motor has something to drive.

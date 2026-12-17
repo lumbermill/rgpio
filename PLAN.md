@@ -258,7 +258,7 @@ Python filenames, so they stand on their own for anyone reading the gem.
 | 3b | `Rgpio::I2C` + ADT7410 / ST7032 examples | 温度センサ, LCD | ✅ verified on Pi 5 — confirmed spec, see the guide |
 | 3c | `Servo` / `PWMLED` / `RGBLED` over `SoftwarePWM` or `HardwarePWM` (`pwm: :auto`) | サーボ, フルカラーLED | ✅ verified on Pi 5 — confirmed spec, see the guide |
 | 3d | `Rgpio::SPI` + `MCP3208` | ADコンバータ | ✅ verified on Pi 5 — confirmed spec, see the guide |
-| 3g | `OutputGroup` + `StepperMotor`, `Motor` moved onto `OutputGroup` | ステッピングモータ (candidate section), モータードライバ (re-check) | ✅ verified on a Pi — confirmed spec, see the guide (`Motor` re-checked with LEDs, not yet on the DRV8835) |
+| 3g | `OutputGroup` + `StepperMotor`, `Motor` moved onto `OutputGroup` | ステッピングモータ (candidate section), モータードライバ (re-check) | ✅ verified on Pi 5 — confirmed spec, see the guide (`Motor` re-checked with LEDs, not yet on the DRV8835) |
 | — | ~~Distance sensor class (Sharp GP2Y0A21YK0F)~~ | 測距センサ | ✂️ out of scope — an analog sensor read through `MCP3208`; the book thresholds `voltage` directly, so no gem class is needed |
 | — | ~~Camera examples shelling out to `rpicam-still`~~ | モーション+撮影 | ✂️ out of scope — not GPIO; `rpicam-still` needs no gem code |
 
@@ -511,7 +511,7 @@ I2C and SPI need no libgpiod: they are `ioctl` calls on `/dev/i2c-N` and
   the shortest `delay` that does not miss steps per mode; `#off` lets the shaft
   turn by hand; and, if a logic analyser is at hand, whether the four lines of
   one write change together (answers the `set_multiple` question above).
-- **Pi results so far (2026-12-17)** — 28BYJ-48 5 V on a ULN2003 board (the
+- **Pi 5 results (2026-12-17)** — 28BYJ-48 5 V on a ULN2003 board (the
   IC's marking is unreadable apart from "03"), driven from the Pi's 5 V, no
   load on the shaft. `examples/stepper_motor.rb` (the 4096 / 2048-step
   version) ran in all three modes: one revolution back and forth and
