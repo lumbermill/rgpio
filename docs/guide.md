@@ -18,10 +18,19 @@ in [PLAN.md](../PLAN.md).
 
 ## Device API
 
-`LED`, `Button`, `RotaryEncoder`, `Motor`, `PWMLED`, `RGBLED` and `Servo` wrap `Chip` /
-`LineRequest` in one object per piece of hardware, in the style of Python's
-gpiozero. A device opens its own chip
+`LED`, `OutputGroup`, `Button`, `RotaryEncoder`, `Motor`, `StepperMotor`, `PWMLED`,
+`RGBLED` and `Servo` wrap `Chip` / `LineRequest` in one object per piece of
+hardware, in the style of Python's gpiozero. A device opens its own chip
 unless you hand it one with `chip:`, and `#close` releases only what it owns.
+Every device also has a block form, `.open`, which closes it when the block
+ends — even on Ctrl-C:
+
+```ruby
+Rgpio::LED.open(4) do |led|
+  led.on
+  sleep 1
+end
+```
 Devices still under hardware validation are listed in [PLAN.md](../PLAN.md).
 
 ### LED
@@ -45,6 +54,34 @@ led.close                    # releases the line and the chip
 and `#on?`. Pass `active_low: true` when the LED is wired to sink current
 (`#on` then drives the line low), and `initial_value: true` to have it lit the
 moment the line is claimed.
+
+### OutputGroup
+
+```ruby
+require "rgpio"
+
+group = Rgpio::OutputGroup.new([17, 18, 27, 22])
+
+group.value = [1, 1, 0, 0]   # GPIO17 and 18 high, 27 and 22 low
+group.value                  # => [true, true, false, false]
+group.bits = 0b0011          # the same pattern as a bit mask
+group.off                    # every line low
+
+group.close
+```
+
+Several output lines claimed in one kernel request, so that every write to them
+is a single call to the kernel: `#value=` takes one level per line (`1` / `0` or
+`true` / `false`), and `#bits=` the same as an Integer. **Bit 0 is the first line
+in the list**, which is how the kernel numbers the lines of a request: `0b0011`
+above is `[1, 1, 0, 0]`, not `[0, 0, 1, 1]`. `#on`, `#off` and `#toggle` act on
+every line.
+
+One write is not the same as one instant. A write lands whole, with no other
+write to those lines in the middle, but a GPIO driver that cannot change several
+lines at once has the kernel set them one after another. If two lines must never
+be high together, as with the two inputs of a motor driver, drop one in a write
+of its own before raising the other — `Motor` does.
 
 ### Button
 
@@ -132,6 +169,59 @@ before raising the other so the driver is never asked to source and sink the
 same output at once. Wire the motor across the driver's two outputs
 (`AOUT1`/`AOUT2`) — with one terminal on GND only one direction works. Speed
 control would need PWM on both lines and is not implemented.
+
+### StepperMotor
+
+```ruby
+require "rgpio"
+
+Rgpio::StepperMotor.open(pins: [17, 18, 27, 22], steps_per_rev: 4075.77) do |motor|
+  motor.step(512)       # 512 steps forward
+  motor.step(-512)      # and back
+  motor.rotate(90)      # a quarter turn
+  motor.position        # => 1019 (steps from the start)
+  motor.off             # cut the current, let the shaft turn freely
+end
+```
+
+For a stepper motor whose four coil inputs are driven from GPIO lines, such as
+the common 28BYJ-48 on a ULN2003 driver board. Wire the board's `IN1`–`IN4` to
+the four lines and give them in that order in `pins:`; power the board from 5 V
+(pin 2) and GND. If the motor turns the wrong way, reverse the list. A bipolar
+motor on a dual H-bridge works the same way, with the pins in coil order
+(`A1`, `B1`, `A2`, `B2`).
+
+`mode:` picks the drive sequence:
+
+| Mode | Coils on | Steps per revolution (28BYJ-48) | Default `delay` |
+|---|---|---|---|
+| `:half_step` (default) | one and two, alternating | 4075.77 | 0.002 s |
+| `:full_step` | two at a time — more torque | 2037.89 | 0.003 s |
+| `:wave` | one at a time — least torque | 2037.89 | 0.003 s |
+
+`steps_per_rev` is the number of steps in the chosen mode for one turn of the
+output shaft, and may be fractional. The 28BYJ-48 is sold as 64:1 but most are
+geared 63.68395:1, which makes a revolution 4075.77 half steps rather than 4096;
+with 4096 the shaft overshoots by about 1.8 degrees a turn. Some units really are
+64:1 — five revolutions with a mark on the shaft tell you which one you have.
+
+`#rotate` turns by degrees and remembers the angle it was asked for, so rounding
+to whole steps never adds up: 360 calls of `rotate(1)` make exactly one
+revolution. `#position` (steps) and `#angle` (degrees) count from where the
+shaft was when the object was created; the motor has no sensor, so a step it
+misses is not noticed.
+
+`delay` is the time between steps, set for the motor in the constructor or per
+call (`motor.step(512, delay: 0.004)`). Too short and the motor misses steps or
+only shudders. On a 28BYJ-48 at 5 V with nothing on the shaft, the shortest
+delays that kept every step were 0.001 s (half step), 0.0016 s (full step) and
+0.0018 s (wave); the defaults leave roughly twice that, for a load and a sagging
+supply. Raise them if the motor has something to drive.
+
+`#step` and `#rotate` block until the motor has moved. Between moves the coils
+stay energised, holding the shaft against a load; `#off` cuts the current, and
+`#close` does too before it releases the lines, since a 28BYJ-48 held for long
+gets hot. The next move after `#off` picks up the sequence where it stopped.
 
 ### PWMLED
 
@@ -904,6 +994,10 @@ ruby examples/rotary_encoder.rb
 # Drive a DC motor forward and backward through a DRV8835
 ruby examples/motor.rb
 
+# Turn a 28BYJ-48 stepper through a ULN2003 board on GPIO17/18/27/22
+# (half_step, full_step or wave)
+ruby examples/stepper_motor.rb half_step
+
 # Fade an LED with PWM on GPIO4
 ruby examples/pwm_led.rb
 
@@ -1015,6 +1109,17 @@ ruby examples/pwm_jitter.rb --hz 50 --duty 0.075 --seconds 5
 | `#gpio` | Line offset this device drives |
 | `#close` / `#closed?` | Release the line (and the chip, if it opened one) |
 
+### `Rgpio::OutputGroup`
+
+| Method | Description |
+|---|---|
+| `.new(gpios, active_low:, initial_value:, chip:, consumer:)` | Claim the lines (an Array) as outputs in one request |
+| `#value` / `#value=` | One level per line, in order: reads `true` / `false`, takes those or `1` / `0` |
+| `#bits` / `#bits=` | The same as an Integer, bit 0 for the first line |
+| `#on` / `#off` / `#toggle` | Every line active / inactive / inverted, in one write |
+| `#gpios` / `#size` | Line offsets, and how many |
+| `#close` / `#closed?` | Release the lines (and the chip, if it opened one) |
+
 ### `Rgpio::InputDevice` (and `Rgpio::Button`)
 
 | Method | Description |
@@ -1045,6 +1150,18 @@ ruby examples/pwm_jitter.rb --hz 50 --duty 0.075 --seconds 5
 | `#forward` / `#backward` | Run at full speed in one direction |
 | `#stop` | Drop both lines |
 | `#close` | Stop, then release both lines |
+
+### `Rgpio::StepperMotor`
+
+| Method | Description |
+|---|---|
+| `.new(pins:, steps_per_rev:, mode: :half_step, delay: nil, chip:, consumer:)` | Claim the four coil lines; `delay: nil` takes the mode's default |
+| `#step(steps, delay:)` | Move by steps, negative for backward; blocks until done |
+| `#rotate(degrees, delay:)` | Move by an angle, without rounding adding up; blocks until done |
+| `#position` / `#angle` | Steps and degrees moved since creation |
+| `#off` | Cut the current to every coil |
+| `#pins` / `#mode` / `#steps_per_rev` / `#delay` | Configuration |
+| `#close` / `#closed?` | Turn the coils off, then release the lines |
 
 ### `Rgpio::I2C`
 
@@ -1229,8 +1346,9 @@ ruby examples/pwm_jitter.rb --hz 50 --duty 0.075 --seconds 5
 
 ```
 ┌─────────────────────────────────────────────────────────┐
-│  LED / Button / RotaryEncoder / Motor / PWMLED / RGBLED │  device classes (gpiozero-style)
-│  Servo / ADT7410 / ST7032 / MCP3208                     │  (one object per part)
+│  LED / OutputGroup / Button / RotaryEncoder / Motor     │  device classes (gpiozero-style)
+│  StepperMotor / PWMLED / RGBLED / Servo                 │  (one object per part)
+│  ADT7410 / ST7032 / MCP3208 / ILI9341 / XPT2046         │
 ├─────────────────────────────────────────────────────────┤
 │  Rgpio::Chip / LineRequest                              │  OOP wrappers (this gem)
 ├──────────────────┬──────────────────┬───────────────────┤
@@ -1242,8 +1360,9 @@ ruby examples/pwm_jitter.rb --hz 50 --duty 0.075 --seconds 5
 
 - **Layer 1 (`Native`)** — raw `fiddle` declarations of the libgpiod C functions
 - **Layer 2 (`Chip`, `LineRequest`, `HardwarePWM`, `SoftwarePWM`, `I2C`, `SPI`)** — Ruby-idiomatic wrappers
-- **Layer 3 (`LED`, `Button`, `RotaryEncoder`, `Motor`, `PWMLED`, `RGBLED`,
-  `Servo`, `ADT7410`, `ST7032`, `MCP3208`)** — one object per piece of hardware
+- **Layer 3 (`LED`, `OutputGroup`, `Button`, `RotaryEncoder`, `Motor`,
+  `StepperMotor`, `PWMLED`, `RGBLED`, `Servo`, `ADT7410`, `ST7032`, `MCP3208`,
+  `ILI9341`, `XPT2046`)** — one object per piece of hardware
 
 
 ## Why libgpiod?

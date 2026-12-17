@@ -258,7 +258,7 @@ Python filenames, so they stand on their own for anyone reading the gem.
 | 3b | `Rgpio::I2C` + ADT7410 / ST7032 examples | 温度センサ, LCD | ✅ verified on Pi 5 — confirmed spec, see the guide |
 | 3c | `Servo` / `PWMLED` / `RGBLED` over `SoftwarePWM` or `HardwarePWM` (`pwm: :auto`) | サーボ, フルカラーLED | ✅ verified on Pi 5 — confirmed spec, see the guide |
 | 3d | `Rgpio::SPI` + `MCP3208` | ADコンバータ | ✅ verified on Pi 5 — confirmed spec, see the guide |
-| 3g | `OutputGroup` + `StepperMotor`, `Motor` moved onto `OutputGroup` | ステッピングモータ (candidate section), モータードライバ (re-check) | 🧪 written + unit-tested, hardware verification pending |
+| 3g | `OutputGroup` + `StepperMotor`, `Motor` moved onto `OutputGroup` | ステッピングモータ (candidate section), モータードライバ (re-check) | ✅ verified on a Pi — confirmed spec, see the guide (`Motor` re-checked with LEDs, not yet on the DRV8835) |
 | — | ~~Distance sensor class (Sharp GP2Y0A21YK0F)~~ | 測距センサ | ✂️ out of scope — an analog sensor read through `MCP3208`; the book thresholds `voltage` directly, so no gem class is needed |
 | — | ~~Camera examples shelling out to `rpicam-still`~~ | モーション+撮影 | ✂️ out of scope — not GPIO; `rpicam-still` needs no gem code |
 
@@ -531,8 +531,13 @@ I2C and SPI need no libgpiod: they are `ioctl` calls on `/dev/i2c-N` and
   one revolution still takes ~8 s in half step and ~6 s in the others.
   The guide should quote these as no-load figures.
 
-  Still to check: `Motor` on the DRV8835; the five-revolution gear-ratio run
-  of the updated example; logic-analyser timing (optional).
+  Then (same day): the updated example (63.68395:1) brought the mark back
+  after five revolutions, so this unit is the 63.68:1 kind. `Motor` was
+  re-checked with an LED on each of GPIO2 and GPIO14: `examples/motor.rb`
+  lit them alternately. The DRV8835 itself was not re-run, but what reaches
+  it is the same sequence of levels as before. Logic-analyser timing (the
+  `set_multiple` question) is still open and optional. OutputGroup and
+  StepperMotor are in the guide and README as of 2026-12-17.
 
 ## Release / tooling readiness
 

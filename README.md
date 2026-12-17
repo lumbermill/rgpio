@@ -103,7 +103,7 @@ If it fails with `Errno::EACCES`, add yourself to the `gpio` group
 
 | Area | Classes | Guide |
 |---|---|---|
-| Digital devices (gpiozero-style) | `LED`, `Button`, `RotaryEncoder`, `Motor` | [Device API](docs/guide.md#device-api) |
+| Digital devices (gpiozero-style) | `LED`, `OutputGroup`, `Button`, `RotaryEncoder`, `Motor`, `StepperMotor` | [Device API](docs/guide.md#device-api) |
 | PWM devices | `PWMLED`, `RGBLED`, `Servo` | [Device API](docs/guide.md#device-api), [Software PWM](docs/guide.md#software-pwm) |
 | Raw GPIO | `Chip`, `LineRequest` | [GPIO Usage](docs/guide.md#gpio-usage) |
 | Hardware PWM | `HardwarePWM` | [Hardware PWM Usage](docs/guide.md#hardware-pwm-usage) |

@@ -11,14 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `OutputGroup`: several GPIO output lines in one kernel request, written
   together with one ioctl — `value = [1, 0, ...]`, `bits = 0b01...` (bit 0 is
-  the first line), `on`, `off`, `toggle`. Not yet verified on hardware.
+  the first line), `on`, `off`, `toggle`.
 - `StepperMotor`: a four-coil stepper (e.g. 28BYJ-48 + ULN2003) on an
   `OutputGroup`, with `:half_step`, `:full_step` and `:wave` drive, `step(n)`,
   `rotate(degrees)` without accumulated rounding, `position` / `angle`, and
   `off` to de-energise the coils; `close` turns them off first. The default
   delay between steps is 0.002 s in half step and 0.003 s in full step and
-  wave. Run on a Pi with a 28BYJ-48 and a ULN2003 board; not yet in the
-  guide.
+  wave. Verified on a Pi with a 28BYJ-48 and a ULN2003 board.
 - Every device class has the block-form `.open` (`LED.open(4) { |led| ... }`),
   which only `ST7032` and `ILI9341` had.
 - `Chip#line_info(offset)` returns `{offset:, used:, consumer:}` for one GPIO
@@ -39,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `Motor` claims both lines in one request (an `OutputGroup`) instead of two.
   Reversing still drops the running line in a write of its own before raising
-  the other. Not yet re-verified on hardware.
+  the other. Re-checked on a Pi with an LED on each line.
 - `close` / `closed?` come from one `Closeable` module in every class that
   held its own copy (the devices, `SoftwarePWM`, `HardwarePWM`, `I2C`,
   `SPI`): each defines only what it releases. `close` now returns `nil`
